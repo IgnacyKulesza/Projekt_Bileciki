@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -136,3 +136,62 @@ def test_approute_koncerty_rejects_invalid_data(client, field, value, expected_m
     query = parse_qs(urlparse(response.headers["Location"]).query)
     assert query["message"] == [expected_message]
     postgres.assert_not_called()
+
+
+def test_logout_clears_session(logged, client):
+    response = client.get("/logout")
+
+    assert response.status_code == 200
+    protected_response = client.get("/strona-glowna")
+    assert protected_response.status_code == 401
+
+
+def test_approute_koncerty_saves_valid_data(client):
+    polaczenie = MagicMock()
+    kursor = MagicMock()
+
+    with (
+        patch.object(mainmodule, "postgres", return_value=(polaczenie, kursor)),
+        patch.object(mainmodule.edycja, "insert") as insert,
+    ):
+        response = client.post("/submit_koncerty", data=koncert_data)
+
+    assert response.status_code == 201
+    assert urlparse(response.headers["Location"]).path == "/koncerty"
+    insert.assert_called_once()
+    polaczenie.commit.assert_called_once()
+    kursor.close.assert_called_once()
+    polaczenie.close.assert_called_once()
+
+
+def test_approute_bilety_saves_ticket(client):
+    polaczenie = MagicMock()
+    kursor = MagicMock()
+
+    with (
+        patch.object(mainmodule, "postgres", return_value=(polaczenie, kursor)),
+        patch.object(mainmodule.secrets, "token_urlsafe", return_value="ticket-id"),
+        patch.object(mainmodule, "gen_base64", return_value="qr-data") as generate_qr,
+        patch.object(mainmodule.edycja, "insert") as insert,
+    ):
+        response = client.post(
+            "/submit_bilety",
+            data={"imie": "Jan", "nazwisko": "Nowak", "id_koncertu": "7"},
+        )
+
+    assert response.status_code == 201
+    assert urlparse(response.headers["Location"]).path == "/bilety"
+    generate_qr.assert_called_once_with("ticket-id")
+    insert.assert_called_once_with(
+        kursor,
+        "Bilety",
+        "ticket-id",
+        False,
+        "Jan",
+        "Nowak",
+        "7",
+        "qr-data",
+    )
+    polaczenie.commit.assert_called_once()
+    kursor.close.assert_called_once()
+    polaczenie.close.assert_called_once()

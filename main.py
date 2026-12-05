@@ -382,7 +382,7 @@ def approute_koncerty():
       400:
         description: Invalid form data or database error.
     """
-    try:
+    try: 
         try:
             czas = datetime.fromisoformat(request.form.get("czas", ""))
         except ValueError as error:
